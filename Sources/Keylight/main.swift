@@ -15,6 +15,123 @@ struct PlayedNote: Identifiable, Equatable {
     var id: UInt8 { midi }
 }
 
+private struct GrandStaffView: View {
+    let notes: [PlayedNote]
+
+    private let sharpPitchClasses: Set<Int> = [1, 3, 6, 8, 10]
+    private let letterDegree = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
+
+    var body: some View {
+        Canvas { context, size in
+            let lineGap: CGFloat = 13
+            let left: CGFloat = 82
+            let right = size.width - 28
+            let trebleBottom: CGFloat = 104
+            let bassBottom: CGFloat = 244
+
+            drawStaff(context: &context, left: left, right: right, bottom: trebleBottom, gap: lineGap)
+            drawStaff(context: &context, left: left, right: right, bottom: bassBottom, gap: lineGap)
+            drawBrace(context: &context, x: left - 18, top: trebleBottom - lineGap * 4, bottom: bassBottom)
+
+            drawText("RIGHT HAND", at: CGPoint(x: 16, y: 24), context: &context, font: .caption2.weight(.bold), color: .secondary)
+            drawText("𝄞", at: CGPoint(x: left + 20, y: trebleBottom - 30), context: &context, font: .system(size: 72), color: .primary)
+            drawText("LEFT HAND", at: CGPoint(x: 16, y: 164), context: &context, font: .caption2.weight(.bold), color: .secondary)
+            drawText("𝄢", at: CGPoint(x: left + 24, y: bassBottom - 27), context: &context, font: .system(size: 62), color: .primary)
+
+            let rightNotes = notes.filter { $0.midi >= 60 }
+            let leftNotes = notes.filter { $0.midi < 60 }
+            drawNotes(rightNotes, context: &context, x: size.width * 0.58, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap)
+            drawNotes(leftNotes, context: &context, x: size.width * 0.58, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap)
+
+            if notes.isEmpty {
+                drawText("Play your FP-30", at: CGPoint(x: size.width * 0.59, y: size.height * 0.48), context: &context, font: .title3.weight(.medium), color: .secondary)
+            }
+        }
+        .frame(minHeight: 292)
+        .background(.background.opacity(0.72), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(.separator.opacity(0.7)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityDescription)
+    }
+
+    private var accessibilityDescription: String {
+        let left = notes.filter { $0.midi < 60 }.map { noteName($0.midi) }.joined(separator: ", ")
+        let right = notes.filter { $0.midi >= 60 }.map { noteName($0.midi) }.joined(separator: ", ")
+        return "Left hand: \(left.isEmpty ? "none" : left). Right hand: \(right.isEmpty ? "none" : right)."
+    }
+
+    private func drawStaff(context: inout GraphicsContext, left: CGFloat, right: CGFloat, bottom: CGFloat, gap: CGFloat) {
+        var path = Path()
+        for line in 0..<5 {
+            let y = bottom - CGFloat(line) * gap
+            path.move(to: CGPoint(x: left, y: y))
+            path.addLine(to: CGPoint(x: right, y: y))
+        }
+        context.stroke(path, with: .color(.primary.opacity(0.72)), lineWidth: 1)
+    }
+
+    private func drawBrace(context: inout GraphicsContext, x: CGFloat, top: CGFloat, bottom: CGFloat) {
+        var bar = Path()
+        bar.move(to: CGPoint(x: x + 9, y: top))
+        bar.addLine(to: CGPoint(x: x + 9, y: bottom))
+        context.stroke(bar, with: .color(.primary.opacity(0.8)), lineWidth: 2)
+        drawText("{", at: CGPoint(x: x - 1, y: (top + bottom) / 2), context: &context, font: .system(size: 52), color: .primary)
+    }
+
+    private func drawNotes(_ played: [PlayedNote], context: inout GraphicsContext, x: CGFloat, staffBottom: CGFloat, bottomLineDiatonic: Int, gap: CGFloat) {
+        let sorted = played.sorted { $0.midi < $1.midi }
+        for (index, playedNote) in sorted.enumerated() {
+            let midi = Int(playedNote.midi)
+            let octave = midi / 12 - 1
+            let degree = letterDegree[midi % 12]
+            let diatonic = octave * 7 + degree
+            let steps = diatonic - bottomLineDiatonic
+            let y = staffBottom - CGFloat(steps) * gap / 2
+            let closeToPrevious = index > 0 && abs(midi - Int(sorted[index - 1].midi)) <= 2
+            let noteX = x + (closeToPrevious ? 13 : 0)
+
+            drawLedgerLines(context: &context, x: noteX, steps: steps, staffBottom: staffBottom, gap: gap)
+            if sharpPitchClasses.contains(midi % 12) {
+                drawText("♯", at: CGPoint(x: noteX - 25, y: y), context: &context, font: .system(size: 25), color: .primary)
+            }
+            let head = Path(ellipseIn: CGRect(x: noteX - 10, y: y - 7, width: 21, height: 14))
+            context.fill(head, with: .color(Color.orange))
+            context.stroke(head, with: .color(.primary.opacity(0.4)), lineWidth: 1)
+
+            var stem = Path()
+            if steps < 4 {
+                stem.move(to: CGPoint(x: noteX + 10, y: y))
+                stem.addLine(to: CGPoint(x: noteX + 10, y: y - 43))
+            } else {
+                stem.move(to: CGPoint(x: noteX - 10, y: y))
+                stem.addLine(to: CGPoint(x: noteX - 10, y: y + 43))
+            }
+            context.stroke(stem, with: .color(.primary), lineWidth: 2)
+            drawText(noteName(playedNote.midi), at: CGPoint(x: noteX + 44, y: y), context: &context, font: .caption.monospaced().weight(.semibold), color: .secondary)
+        }
+    }
+
+    private func drawLedgerLines(context: inout GraphicsContext, x: CGFloat, steps: Int, staffBottom: CGFloat, gap: CGFloat) {
+        var path = Path()
+        if steps <= -2 {
+            for ledgerStep in stride(from: -2, through: steps, by: -2) {
+                let y = staffBottom - CGFloat(ledgerStep) * gap / 2
+                path.move(to: CGPoint(x: x - 16, y: y)); path.addLine(to: CGPoint(x: x + 16, y: y))
+            }
+        } else if steps >= 10 {
+            for ledgerStep in stride(from: 10, through: steps, by: 2) {
+                let y = staffBottom - CGFloat(ledgerStep) * gap / 2
+                path.move(to: CGPoint(x: x - 16, y: y)); path.addLine(to: CGPoint(x: x + 16, y: y))
+            }
+        }
+        context.stroke(path, with: .color(.primary.opacity(0.8)), lineWidth: 1)
+    }
+
+    private func drawText(_ value: String, at point: CGPoint, context: inout GraphicsContext, font: Font, color: Color) {
+        context.draw(context.resolve(Text(value).font(font).foregroundColor(color)), at: point, anchor: .center)
+    }
+}
+
 final class MIDIManager: ObservableObject, @unchecked Sendable {
     @Published private(set) var activeNotes: [PlayedNote] = []
     @Published private(set) var recentNotes: [UInt8] = []
@@ -125,26 +242,8 @@ struct ContentView: View {
             }
             .padding(24)
 
-            Spacer()
-            Text("NOW PLAYING")
-                .font(.caption2.weight(.bold)).tracking(2.2).foregroundStyle(.secondary)
-            Group {
-                if midi.activeNotes.isEmpty {
-                    Text("—").foregroundStyle(.quaternary)
-                } else {
-                    HStack(alignment: .firstTextBaseline, spacing: 22) {
-                        ForEach(midi.activeNotes) { played in
-                            HStack(alignment: .top, spacing: 7) {
-                                Text(noteNames[Int(played.midi) % 12])
-                                Text("\(Int(played.midi) / 12 - 1)")
-                                    .font(.title3.monospaced()).foregroundStyle(.orange).padding(.top, 12)
-                            }
-                        }
-                    }
-                }
-            }
-            .font(.system(size: 112, weight: .semibold, design: .rounded))
-            .minimumScaleFactor(0.42).lineLimit(1).frame(height: 150).padding(.horizontal, 30)
+            GrandStaffView(notes: midi.activeNotes)
+                .padding(.horizontal, 24)
 
             HStack(spacing: 12) {
                 Button { midi.openBluetoothSetup() } label: { Label("Bluetooth MIDI Setup", systemImage: "antenna.radiowaves.left.and.right") }
@@ -152,7 +251,7 @@ struct ContentView: View {
                 Button { midi.refreshSources() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .controlSize(.large)
             }
-            Spacer()
+            Spacer(minLength: 12)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -174,7 +273,7 @@ struct ContentView: View {
             .padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
             .padding(24)
         }
-        .frame(minWidth: 720, minHeight: 540)
+        .frame(minWidth: 760, minHeight: 680)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 }
@@ -183,7 +282,7 @@ struct ContentView: View {
 struct KeylightApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
-            .defaultSize(width: 900, height: 650)
+            .defaultSize(width: 960, height: 760)
         Settings { Text("Keylight connects to any MIDI input visible to macOS.").padding(30) }
     }
 }
