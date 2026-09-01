@@ -1,0 +1,45 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+:root {
+  --paper: #f4f0e8; --ink: #20201e; --muted-copy: #77736b; --line: #d7d0c4;
+  --accent: #de5b3f; --accent-dark: #c94b31; --key-active: #f07454;
+  --background: var(--paper); --foreground: var(--ink); --card: #faf8f3; --card-foreground: var(--ink);
+  --popover: #faf8f3; --popover-foreground: var(--ink); --primary: var(--ink); --primary-foreground: var(--paper);
+  --secondary: #e9e3d8; --secondary-foreground: var(--ink); --muted: #e9e3d8; --muted-foreground: var(--muted-copy);
+  --accent-foreground: #fff; --destructive: #b42318; --border: var(--line); --input: var(--line); --ring: var(--accent); --radius: .8rem;
+}
+@theme inline {
+  --color-background: var(--background); --color-foreground: var(--foreground); --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground); --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground); --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground); --color-destructive: var(--destructive); --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+  --font-sans: var(--font-geist-sans); --font-mono: var(--font-geist-mono); --radius-sm: calc(var(--radius) * .65); --radius-md: calc(var(--radius) * .82); --radius-lg: var(--radius); --radius-xl: calc(var(--radius) * 1.35);
+}
+* { border-color: var(--line); }
+html { background: var(--paper); }
+body { margin: 0; color: var(--ink); font-family: var(--font-geist-sans), system-ui, sans-serif; background: radial-gradient(circle at 50% -15%, #fff 0, transparent 46%), var(--paper); }
+button { cursor: pointer; } button:disabled { cursor: default; }
+.status-pill { display: flex; align-items: center; gap: .5rem; max-width: 44vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 999px; background: rgb(255 255 255 / .5); padding: .48rem .75rem; font-size: .75rem; color: var(--muted-copy); }
+.status-dot { width: .45rem; height: .45rem; flex: none; border-radius: 999px; background: #aaa49a; }
+.status-pill.is-connected { color: #356e50; border-color: #b8d4c1; background: #eff8f1; }
+.status-pill.is-connected .status-dot { background: #3c9a64; box-shadow: 0 0 0 3px rgb(60 154 100 / .13); }
+.empty-note { font-size: clamp(5rem, 14vw, 9rem); line-height: 1; font-weight: 300; color: #d5cfc5; }
+.note-pop { display: flex; align-items: flex-start; animation: note-in 160ms ease-out; transform: scale(calc(.94 + var(--velocity) * .06)); }
+.note-letter { font-size: clamp(5.5rem, 15vw, 10rem); line-height: .94; font-weight: 650; letter-spacing: -.09em; }
+.note-octave { margin: .6rem 0 0 .7rem; font: 500 1rem var(--font-geist-mono), monospace; color: var(--accent); }
+@keyframes note-in { from { opacity: .25; transform: translateY(8px) scale(.95); } }
+.keyboard-card { border: 1px solid var(--line); border-radius: 1.4rem; background: rgb(255 255 255 / .52); padding: 1.2rem; box-shadow: 0 18px 50px rgb(79 67 47 / .07); backdrop-filter: blur(12px); }
+.history-clear { display: flex; align-items: center; gap: .4rem; border-radius: 999px; padding: .45rem .65rem; font-size: .72rem; color: var(--muted-copy); transition: background 140ms, color 140ms; }
+.history-clear:hover:not(:disabled) { color: var(--ink); background: #eae4d9; } .history-clear:disabled { opacity: .4; }
+.piano { position: relative; display: flex; height: clamp(7rem, 15vw, 10rem); overflow: hidden; border: 1px solid #bfb8ad; border-radius: .7rem; background: #292927; }
+.white-key { position: relative; flex: 1; min-width: 0; border-right: 1px solid #b9b4ac; background: linear-gradient(#fff, #f3f0ea); box-shadow: inset 0 -5px 0 #d7d2c9; transition: background 70ms, transform 70ms; }
+.white-key:last-child { border-right: 0; }
+.white-key > span { position: absolute; bottom: .65rem; left: 50%; transform: translateX(-50%); color: #a39d93; font: 500 clamp(.48rem, 1vw, .65rem) var(--font-geist-mono), monospace; }
+.white-key.active { z-index: 1; background: linear-gradient(#ffb09b, var(--key-active)); box-shadow: inset 0 -3px 0 #c8472e, 0 0 18px rgb(240 116 84 / .42); transform: translateY(2px); }
+.black-key { position: absolute; z-index: 3; top: 0; right: 0; width: clamp(.42rem, 1.25vw, .9rem); height: 61%; transform: translateX(50%); border-radius: 0 0 .25rem .25rem; background: linear-gradient(90deg, #171716, #3a3936 68%, #131312); box-shadow: 0 5px 6px rgb(0 0 0 / .28); pointer-events: none; }
+.black-key.active { background: linear-gradient(#ff987d, #d74e34); box-shadow: 0 0 15px rgb(240 116 84 / .65); }
+.recent-chip { flex: none; border: 1px solid var(--line); border-radius: 999px; background: #fff; padding: .3rem .55rem; font: 500 .72rem var(--font-geist-mono), monospace; }
+@media (max-width: 640px) { .keyboard-card { padding: .9rem; } .piano { height: 7rem; } .black-key { width: .42rem; } .note-letter { font-size: 5.4rem; } }
+@media (prefers-reduced-motion: reduce) { .note-pop { animation: none; } }
