@@ -87,13 +87,84 @@ final class ScoreRecorder: ObservableObject {
     func clear() { moments = []; chordStartedAt = nil }
 }
 
+struct PracticeMeasure: Identifiable {
+    let number: Int
+    let moments: [ScoreMoment]
+    var id: Int { number }
+}
+
+final class PracticeSession: ObservableObject {
+    @Published private(set) var isActive = false
+    @Published private(set) var measureIndex = 0
+    @Published private(set) var momentIndex = 0
+    @Published private(set) var matched: Set<UInt8> = []
+    @Published private(set) var wrong: [PlayedNote] = []
+    @Published private(set) var isComplete = false
+
+    // Opening shown in the supplied score. Tied notes are represented only at their initial attack.
+    let measures: [PracticeMeasure] = [
+        PracticeMeasure(number: 1, moments: [moment([25, 37])]),
+        PracticeMeasure(number: 2, moments: [
+            moment([73, 80, 85, 92]), moment([73, 80, 85, 92]),
+            moment([73, 80, 87, 94]), moment([73, 80, 87, 94])
+        ]),
+        PracticeMeasure(number: 3, moments: [
+            moment([73, 80, 85, 92]), moment([73, 80, 85, 92]),
+            moment([75, 82, 87, 94]), moment([75, 82, 87, 94]),
+            moment([77, 84, 89, 96]), moment([77, 84, 89, 96])
+        ])
+    ]
+
+    func start() {
+        isActive = true; isComplete = false; measureIndex = 0; momentIndex = 0; matched = []; wrong = []
+    }
+    func stop() { isActive = false }
+
+    func capture(status: UInt8, note: UInt8, velocity: UInt8) {
+        guard isActive, (status & 0xF0) == 0x90, velocity > 0, !isComplete else { return }
+        let expected = Set(currentMoment.notes.map(\.midi))
+        if expected.contains(note) { matched.insert(note) }
+        else if !wrong.contains(where: { $0.midi == note }) { wrong.append(PlayedNote(midi: note, velocity: velocity)) }
+        guard matched == expected else { return }
+        let completedMeasure = measureIndex
+        let completedMoment = momentIndex
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
+            guard let self, self.isActive, self.measureIndex == completedMeasure, self.momentIndex == completedMoment else { return }
+            self.advance()
+        }
+    }
+
+    var currentMeasure: PracticeMeasure { measures[measureIndex] }
+    private var currentMoment: ScoreMoment { currentMeasure.moments[momentIndex] }
+
+    private func advance() {
+        matched = []; wrong = []
+        if momentIndex + 1 < currentMeasure.moments.count { momentIndex += 1; return }
+        if measureIndex + 1 < measures.count { measureIndex += 1; momentIndex = 0; return }
+        isComplete = true; isActive = false
+    }
+}
+
+private func moment(_ notes: [UInt8]) -> ScoreMoment {
+    ScoreMoment(id: UUID(), notes: notes.map { PlayedNote(midi: $0, velocity: 90) })
+}
+
 private struct GrandStaffView: View {
     let notes: [PlayedNote]
     let moments: [ScoreMoment]
     let keySignature: KeySignature
+    let practiceMoment: Int?
+    let matchedNotes: Set<UInt8>
+    let wrongNotes: [PlayedNote]
 
-    init(notes: [PlayedNote], keySignature: KeySignature) { self.notes = notes; self.moments = []; self.keySignature = keySignature }
-    init(moments: [ScoreMoment], keySignature: KeySignature) { self.notes = []; self.moments = moments; self.keySignature = keySignature }
+    init(notes: [PlayedNote], keySignature: KeySignature) {
+        self.notes = notes; self.moments = []; self.keySignature = keySignature
+        self.practiceMoment = nil; self.matchedNotes = []; self.wrongNotes = []
+    }
+    init(moments: [ScoreMoment], keySignature: KeySignature, practiceMoment: Int? = nil, matchedNotes: Set<UInt8> = [], wrongNotes: [PlayedNote] = []) {
+        self.notes = []; self.moments = moments; self.keySignature = keySignature
+        self.practiceMoment = practiceMoment; self.matchedNotes = matchedNotes; self.wrongNotes = wrongNotes
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -119,8 +190,14 @@ private struct GrandStaffView: View {
                 let usableLeft = left + 145
                 let usableWidth = right - usableLeft - 24
                 let x = usableLeft + usableWidth * (CGFloat(index) + 0.5) / CGFloat(max(displayedMoments.count, 1))
-                drawNotes(moment.notes.filter { $0.midi >= 60 }, context: &context, x: x, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: displayedMoments.count == 1)
-                drawNotes(moment.notes.filter { $0.midi < 60 }, context: &context, x: x, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap, showLabel: displayedMoments.count == 1)
+                let baseColor: Color = practiceMoment == nil ? .orange : (index < practiceMoment! ? .green : .gray.opacity(0.5))
+                let colors = index == practiceMoment ? Dictionary(uniqueKeysWithValues: matchedNotes.map { ($0, Color.green) }) : [:]
+                drawNotes(moment.notes.filter { $0.midi >= 60 }, context: &context, x: x, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: displayedMoments.count == 1, baseColor: baseColor, noteColors: colors)
+                drawNotes(moment.notes.filter { $0.midi < 60 }, context: &context, x: x, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap, showLabel: displayedMoments.count == 1, baseColor: baseColor, noteColors: colors)
+                if index == practiceMoment {
+                    drawNotes(wrongNotes.filter { $0.midi >= 60 }, context: &context, x: x + 14, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: false, baseColor: .red, noteColors: [:])
+                    drawNotes(wrongNotes.filter { $0.midi < 60 }, context: &context, x: x + 14, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap, showLabel: false, baseColor: .red, noteColors: [:])
+                }
             }
 
             if notes.isEmpty && moments.isEmpty {
@@ -159,7 +236,7 @@ private struct GrandStaffView: View {
         drawText("{", at: CGPoint(x: x - 1, y: (top + bottom) / 2), context: &context, font: .system(size: 52), color: .primary)
     }
 
-    private func drawNotes(_ played: [PlayedNote], context: inout GraphicsContext, x: CGFloat, staffBottom: CGFloat, bottomLineDiatonic: Int, gap: CGFloat, showLabel: Bool) {
+    private func drawNotes(_ played: [PlayedNote], context: inout GraphicsContext, x: CGFloat, staffBottom: CGFloat, bottomLineDiatonic: Int, gap: CGFloat, showLabel: Bool, baseColor: Color, noteColors: [UInt8: Color]) {
         let sorted = played.sorted { $0.midi < $1.midi }
         for (index, playedNote) in sorted.enumerated() {
             let midi = Int(playedNote.midi)
@@ -177,7 +254,7 @@ private struct GrandStaffView: View {
                 drawText(accidental, at: CGPoint(x: noteX - 25, y: y), context: &context, font: .system(size: accidental == "♮" ? 23 : 25), color: .primary)
             }
             let head = Path(ellipseIn: CGRect(x: noteX - 10, y: y - 7, width: 21, height: 14))
-            context.fill(head, with: .color(Color.orange))
+            context.fill(head, with: .color(noteColors[playedNote.midi] ?? baseColor))
             context.stroke(head, with: .color(.primary.opacity(0.4)), lineWidth: 1)
 
             var stem = Path()
@@ -356,6 +433,7 @@ final class MIDIManager: ObservableObject, @unchecked Sendable {
 struct ContentView: View {
     @StateObject private var midi = MIDIManager()
     @StateObject private var score = ScoreRecorder()
+    @StateObject private var practice = PracticeSession()
     @State private var keySignature = KeySignature.cMajor
 #if os(iOS)
     @State private var showingBluetooth = false
@@ -372,7 +450,10 @@ struct ContentView: View {
             }
             .padding(24)
 
-            if score.isRecording || !score.moments.isEmpty {
+            if practice.isActive || practice.isComplete {
+                PracticeView(session: practice, keySignature: keySignature)
+                    .padding(.horizontal, 24)
+            } else if score.isRecording || !score.moments.isEmpty {
                 ScoreSheetView(moments: score.moments, isRecording: score.isRecording, keySignature: keySignature)
                     .padding(.horizontal, 24)
             } else {
@@ -380,7 +461,8 @@ struct ContentView: View {
                     .padding(.horizontal, 24)
             }
 
-            HStack(spacing: 12) {
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: 12) {
                 Button {
 #if os(macOS)
                     midi.openBluetoothSetup()
@@ -398,12 +480,21 @@ struct ContentView: View {
                     Label(score.isRecording ? "Stop" : "Record Score", systemImage: score.isRecording ? "stop.fill" : "record.circle")
                 }
                 .buttonStyle(.borderedProminent).tint(score.isRecording ? .red : .primary).controlSize(.large)
+                Button {
+                    if practice.isActive { practice.stop() }
+                    else { score.stop(); keySignature = KeySignature.all.first(where: { $0.accidentals == -4 })!; practice.start() }
+                } label: {
+                    Label(practice.isActive ? "Exit Practice" : "Practice Opening", systemImage: "checkmark.circle")
+                }
+                .buttonStyle(.bordered).tint(.green).controlSize(.large)
                 if !score.moments.isEmpty {
                     Button(role: .destructive) { score.clear() } label: { Label("Clear Score", systemImage: "trash") }
                         .controlSize(.large)
                 }
                 if score.isRecording { Text("\(score.moments.count) note groups").font(.callout.monospacedDigit()).foregroundStyle(.red) }
+              }
             }
+            .padding(.horizontal, 24)
             Spacer(minLength: 12)
 
             VStack(alignment: .leading, spacing: 12) {
@@ -428,12 +519,48 @@ struct ContentView: View {
         }
         .frame(minWidth: 760, minHeight: 680)
         .background(Color.keylightWindowBackground)
-        .onAppear { midi.onMIDIEvent = { status, note, velocity in score.capture(status: status, note: note, velocity: velocity) } }
+        .onAppear {
+            midi.onMIDIEvent = { status, note, velocity in
+                score.capture(status: status, note: note, velocity: velocity)
+                practice.capture(status: status, note: note, velocity: velocity)
+            }
+        }
 #if os(iOS)
         .sheet(isPresented: $showingBluetooth) { BluetoothMIDIPicker() }
 #endif
     }
 
+}
+
+private struct PracticeView: View {
+    @ObservedObject var session: PracticeSession
+    let keySignature: KeySignature
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.isComplete ? "Opening complete" : "Measure \(session.currentMeasure.number)")
+                        .font(.headline)
+                    Text(session.isComplete ? "Nice work — restart Practice Opening to play it again." : "Play the gray notes. Correct notes turn green; wrong notes appear red.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !session.isComplete {
+                    Text("\(session.momentIndex + 1) / \(session.currentMeasure.moments.count)")
+                        .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
+            GrandStaffView(
+                moments: session.currentMeasure.moments,
+                keySignature: keySignature,
+                practiceMoment: session.isComplete ? session.currentMeasure.moments.count : session.momentIndex,
+                matchedNotes: session.matched,
+                wrongNotes: session.wrong
+            )
+        }
+        .frame(maxHeight: .infinity)
+    }
 }
 
 private struct AccidentalKeyControl: View {
