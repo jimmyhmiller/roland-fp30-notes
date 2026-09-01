@@ -1,7 +1,21 @@
 import SwiftUI
 import CoreMIDI
 import CoreAudioKit
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
+
+private extension Color {
+    static var keylightWindowBackground: Color {
+#if os(macOS)
+        Color(nsColor: .windowBackgroundColor)
+#else
+        Color(uiColor: .systemBackground)
+#endif
+    }
+}
 
 private let noteNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
 
@@ -13,6 +27,96 @@ struct PlayedNote: Identifiable, Equatable {
     let midi: UInt8
     let velocity: UInt8
     var id: UInt8 { midi }
+}
+
+struct RecordedMIDIEvent: Codable, Identifiable {
+    let id: UUID
+    let time: TimeInterval
+    let status: UInt8
+    let note: UInt8
+    let velocity: UInt8
+}
+
+struct Recording: Codable, Identifiable {
+    let id: UUID
+    var name: String
+    let createdAt: Date
+    let duration: TimeInterval
+    let events: [RecordedMIDIEvent]
+}
+
+final class RecordingLibrary: ObservableObject {
+    @Published private(set) var recordings: [Recording] = []
+    @Published private(set) var isRecording = false
+    @Published private(set) var recordingStartedAt: Date?
+    private var captured: [RecordedMIDIEvent] = []
+
+    init() { load() }
+
+    func start() {
+        captured = []
+        recordingStartedAt = Date()
+        isRecording = true
+    }
+
+    @discardableResult func stop() -> Recording? {
+        guard let started = recordingStartedAt else { return nil }
+        let duration = max(Date().timeIntervalSince(started), captured.last?.time ?? 0)
+        let recording = Recording(id: UUID(), name: "Take \(recordings.count + 1)", createdAt: started, duration: duration, events: captured)
+        recordings.insert(recording, at: 0)
+        isRecording = false
+        recordingStartedAt = nil
+        captured = []
+        save()
+        return recording
+    }
+
+    func capture(status: UInt8, note: UInt8, velocity: UInt8) {
+        guard isRecording, let started = recordingStartedAt else { return }
+        captured.append(RecordedMIDIEvent(id: UUID(), time: Date().timeIntervalSince(started), status: status, note: note, velocity: velocity))
+    }
+
+    func delete(_ recording: Recording) {
+        recordings.removeAll { $0.id == recording.id }
+        save()
+    }
+
+    func midiFile(for recording: Recording) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(recording.name.replacingOccurrences(of: " ", with: "-"))\(recording.id.uuidString.prefix(6)).mid")
+        var track: [UInt8] = [0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20]
+        var previousTick = 0
+        for event in recording.events.sorted(by: { $0.time < $1.time }) {
+            let tick = Int((event.time * 960).rounded())
+            track += variableLength(max(0, tick - previousTick))
+            track += [event.status, event.note, event.velocity]
+            previousTick = tick
+        }
+        track += [0x00, 0xFF, 0x2F, 0x00]
+        var bytes: [UInt8] = Array("MThd".utf8) + be32(6) + be16(0) + be16(1) + be16(480)
+        bytes += Array("MTrk".utf8) + be32(track.count) + track
+        do { try Data(bytes).write(to: url, options: .atomic); return url } catch { return nil }
+    }
+
+    private func storageURL() -> URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("KeylightRecordings.json")
+    }
+    private func load() {
+        guard let url = storageURL(), let data = try? Data(contentsOf: url), let decoded = try? JSONDecoder().decode([Recording].self, from: data) else { return }
+        recordings = decoded
+    }
+    private func save() {
+        guard let url = storageURL(), let data = try? JSONEncoder().encode(recordings) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+    private func be16(_ value: Int) -> [UInt8] { [UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)] }
+    private func be32(_ value: Int) -> [UInt8] { [UInt8((value >> 24) & 0xFF), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)] }
+    private func variableLength(_ value: Int) -> [UInt8] {
+        var value = value
+        var buffer = [UInt8(value & 0x7F)]
+        value >>= 7
+        while value > 0 { buffer.insert(UInt8((value & 0x7F) | 0x80), at: 0); value >>= 7 }
+        return buffer
+    }
 }
 
 private struct GrandStaffView: View {
@@ -142,7 +246,10 @@ final class MIDIManager: ObservableObject, @unchecked Sendable {
     private var inputPort = MIDIPortRef()
     private var connectedSources = Set<MIDIEndpointRef>()
     private var activeByNumber: [UInt8: PlayedNote] = [:]
+    var onMIDIEvent: ((UInt8, UInt8, UInt8) -> Void)?
+#if os(macOS)
     private var bluetoothWindow: CABTLEMIDIWindowController?
+#endif
 
     init() {
         let manager = Unmanaged.passUnretained(self).toOpaque()
@@ -202,10 +309,12 @@ final class MIDIManager: ObservableObject, @unchecked Sendable {
     }
 
     func openBluetoothSetup() {
+#if os(macOS)
         if bluetoothWindow == nil { bluetoothWindow = CABTLEMIDIWindowController() }
         bluetoothWindow?.showWindow(nil)
         bluetoothWindow?.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+#endif
     }
 
     func clearHistory() { recentNotes = [] }
@@ -216,6 +325,7 @@ final class MIDIManager: ObservableObject, @unchecked Sendable {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             let isOn = command == 0x90 && velocity > 0
+            self.onMIDIEvent?(status, note, velocity)
             if isOn {
                 self.activeByNumber[note] = PlayedNote(midi: note, velocity: velocity)
                 self.recentNotes.insert(note, at: 0)
@@ -230,6 +340,10 @@ final class MIDIManager: ObservableObject, @unchecked Sendable {
 
 struct ContentView: View {
     @StateObject private var midi = MIDIManager()
+    @StateObject private var library = RecordingLibrary()
+#if os(iOS)
+    @State private var showingBluetooth = false
+#endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -246,14 +360,32 @@ struct ContentView: View {
                 .padding(.horizontal, 24)
 
             HStack(spacing: 12) {
-                Button { midi.openBluetoothSetup() } label: { Label("Bluetooth MIDI Setup", systemImage: "antenna.radiowaves.left.and.right") }
+                Button {
+#if os(macOS)
+                    midi.openBluetoothSetup()
+#else
+                    showingBluetooth = true
+#endif
+                } label: { Label("Bluetooth MIDI Setup", systemImage: "antenna.radiowaves.left.and.right") }
                     .buttonStyle(.borderedProminent).tint(.orange).controlSize(.large)
                 Button { midi.refreshSources() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .controlSize(.large)
+                Button {
+                    if library.isRecording { library.stop() } else { library.start() }
+                } label: {
+                    Label(library.isRecording ? "Stop" : "Record", systemImage: library.isRecording ? "stop.fill" : "record.circle")
+                }
+                .buttonStyle(.borderedProminent).tint(library.isRecording ? .red : .primary).controlSize(.large)
+                if library.isRecording, let started = library.recordingStartedAt {
+                    TimelineView(.periodic(from: .now, by: 0.1)) { context in
+                        Text(elapsed(context.date.timeIntervalSince(started))).font(.callout.monospacedDigit()).foregroundStyle(.red)
+                    }
+                }
             }
             Spacer(minLength: 12)
 
-            VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 16) {
+              VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("RECENT NOTES").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(.secondary)
                     Spacer()
@@ -271,18 +403,67 @@ struct ContentView: View {
                 }.frame(height: 34).clipped()
             }
             .padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+              RecordingList(library: library)
+            }
             .padding(24)
         }
         .frame(minWidth: 760, minHeight: 680)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.keylightWindowBackground)
+        .onAppear { midi.onMIDIEvent = { status, note, velocity in library.capture(status: status, note: note, velocity: velocity) } }
+#if os(iOS)
+        .sheet(isPresented: $showingBluetooth) { BluetoothMIDIPicker() }
+#endif
+    }
+
+    private func elapsed(_ duration: TimeInterval) -> String {
+        String(format: "%02d:%04.1f", Int(duration) / 60, duration.truncatingRemainder(dividingBy: 60))
     }
 }
+
+private struct RecordingList: View {
+    @ObservedObject var library: RecordingLibrary
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("RECORDINGS").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(.secondary)
+            if library.recordings.isEmpty {
+                Text("Your saved takes will appear here.").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(library.recordings.prefix(3)) { recording in
+                    HStack {
+                        Image(systemName: "waveform")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(recording.name).font(.callout.weight(.semibold))
+                            Text("\(recording.events.filter { ($0.status & 0xF0) == 0x90 && $0.velocity > 0 }.count) notes · \(format(recording.duration))").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if let url = library.midiFile(for: recording) {
+                            ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.plain).help("Export MIDI file")
+                        }
+                        Button(role: .destructive) { library.delete(recording) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+    private func format(_ duration: TimeInterval) -> String { String(format: "%d:%02d", Int(duration) / 60, Int(duration) % 60) }
+}
+
+#if os(iOS)
+private struct BluetoothMIDIPicker: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> CABTMIDICentralViewController { CABTMIDICentralViewController() }
+    func updateUIViewController(_ uiViewController: CABTMIDICentralViewController, context: Context) {}
+}
+#endif
 
 @main
 struct KeylightApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
             .defaultSize(width: 960, height: 760)
+#if os(macOS)
         Settings { Text("Keylight connects to any MIDI input visible to macOS.").padding(30) }
+#endif
     }
 }
