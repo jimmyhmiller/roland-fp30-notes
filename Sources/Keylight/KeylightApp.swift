@@ -29,98 +29,52 @@ struct PlayedNote: Identifiable, Equatable {
     var id: UInt8 { midi }
 }
 
-struct RecordedMIDIEvent: Codable, Identifiable {
+struct ScoreMoment: Identifiable, Equatable {
     let id: UUID
-    let time: TimeInterval
-    let status: UInt8
-    let note: UInt8
-    let velocity: UInt8
+    var notes: [PlayedNote]
 }
 
-struct Recording: Codable, Identifiable {
-    let id: UUID
-    var name: String
-    let createdAt: Date
-    let duration: TimeInterval
-    let events: [RecordedMIDIEvent]
-}
-
-final class RecordingLibrary: ObservableObject {
-    @Published private(set) var recordings: [Recording] = []
+final class ScoreRecorder: ObservableObject {
+    @Published private(set) var moments: [ScoreMoment] = []
     @Published private(set) var isRecording = false
-    @Published private(set) var recordingStartedAt: Date?
-    private var captured: [RecordedMIDIEvent] = []
-
-    init() { load() }
+    private var chordStartedAt: Date?
+    private let chordWindow: TimeInterval = 0.14
 
     func start() {
-        captured = []
-        recordingStartedAt = Date()
+        moments = []
+        chordStartedAt = nil
         isRecording = true
     }
 
-    @discardableResult func stop() -> Recording? {
-        guard let started = recordingStartedAt else { return nil }
-        let duration = max(Date().timeIntervalSince(started), captured.last?.time ?? 0)
-        let recording = Recording(id: UUID(), name: "Take \(recordings.count + 1)", createdAt: started, duration: duration, events: captured)
-        recordings.insert(recording, at: 0)
+    func stop() {
         isRecording = false
-        recordingStartedAt = nil
-        captured = []
-        save()
-        return recording
     }
 
     func capture(status: UInt8, note: UInt8, velocity: UInt8) {
-        guard isRecording, let started = recordingStartedAt else { return }
-        captured.append(RecordedMIDIEvent(id: UUID(), time: Date().timeIntervalSince(started), status: status, note: note, velocity: velocity))
-    }
-
-    func delete(_ recording: Recording) {
-        recordings.removeAll { $0.id == recording.id }
-        save()
-    }
-
-    func midiFile(for recording: Recording) -> URL? {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(recording.name.replacingOccurrences(of: " ", with: "-"))\(recording.id.uuidString.prefix(6)).mid")
-        var track: [UInt8] = [0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20]
-        var previousTick = 0
-        for event in recording.events.sorted(by: { $0.time < $1.time }) {
-            let tick = Int((event.time * 960).rounded())
-            track += variableLength(max(0, tick - previousTick))
-            track += [event.status, event.note, event.velocity]
-            previousTick = tick
+        guard isRecording, (status & 0xF0) == 0x90, velocity > 0 else { return }
+        let now = Date()
+        let played = PlayedNote(midi: note, velocity: velocity)
+        if let chordStartedAt, now.timeIntervalSince(chordStartedAt) <= chordWindow, !moments.isEmpty {
+            let lastIndex = moments.index(before: moments.endIndex)
+            if !moments[lastIndex].notes.contains(where: { $0.midi == note }) {
+                moments[lastIndex].notes.append(played)
+                moments[lastIndex].notes.sort { $0.midi < $1.midi }
+            }
+        } else {
+            moments.append(ScoreMoment(id: UUID(), notes: [played]))
+            chordStartedAt = now
         }
-        track += [0x00, 0xFF, 0x2F, 0x00]
-        var bytes: [UInt8] = Array("MThd".utf8) + be32(6) + be16(0) + be16(1) + be16(480)
-        bytes += Array("MTrk".utf8) + be32(track.count) + track
-        do { try Data(bytes).write(to: url, options: .atomic); return url } catch { return nil }
     }
 
-    private func storageURL() -> URL? {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("KeylightRecordings.json")
-    }
-    private func load() {
-        guard let url = storageURL(), let data = try? Data(contentsOf: url), let decoded = try? JSONDecoder().decode([Recording].self, from: data) else { return }
-        recordings = decoded
-    }
-    private func save() {
-        guard let url = storageURL(), let data = try? JSONEncoder().encode(recordings) else { return }
-        try? data.write(to: url, options: .atomic)
-    }
-    private func be16(_ value: Int) -> [UInt8] { [UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)] }
-    private func be32(_ value: Int) -> [UInt8] { [UInt8((value >> 24) & 0xFF), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)] }
-    private func variableLength(_ value: Int) -> [UInt8] {
-        var value = value
-        var buffer = [UInt8(value & 0x7F)]
-        value >>= 7
-        while value > 0 { buffer.insert(UInt8((value & 0x7F) | 0x80), at: 0); value >>= 7 }
-        return buffer
-    }
+    func clear() { moments = []; chordStartedAt = nil }
 }
 
 private struct GrandStaffView: View {
     let notes: [PlayedNote]
+    let moments: [ScoreMoment]
+
+    init(notes: [PlayedNote]) { self.notes = notes; self.moments = [] }
+    init(moments: [ScoreMoment]) { self.notes = []; self.moments = moments }
 
     private let sharpPitchClasses: Set<Int> = [1, 3, 6, 8, 10]
     private let letterDegree = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
@@ -142,12 +96,16 @@ private struct GrandStaffView: View {
             drawText("LEFT HAND", at: CGPoint(x: 16, y: 164), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄢", at: CGPoint(x: left + 24, y: bassBottom - 27), context: &context, font: .system(size: 62), color: .primary)
 
-            let rightNotes = notes.filter { $0.midi >= 60 }
-            let leftNotes = notes.filter { $0.midi < 60 }
-            drawNotes(rightNotes, context: &context, x: size.width * 0.58, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap)
-            drawNotes(leftNotes, context: &context, x: size.width * 0.58, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap)
+            let displayedMoments = moments.isEmpty && !notes.isEmpty ? [ScoreMoment(id: UUID(), notes: notes)] : moments
+            for (index, moment) in displayedMoments.enumerated() {
+                let usableLeft = left + 105
+                let usableWidth = right - usableLeft - 24
+                let x = usableLeft + usableWidth * (CGFloat(index) + 0.5) / CGFloat(max(displayedMoments.count, 1))
+                drawNotes(moment.notes.filter { $0.midi >= 60 }, context: &context, x: x, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: displayedMoments.count == 1)
+                drawNotes(moment.notes.filter { $0.midi < 60 }, context: &context, x: x, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap, showLabel: displayedMoments.count == 1)
+            }
 
-            if notes.isEmpty {
+            if notes.isEmpty && moments.isEmpty {
                 drawText("Play your FP-30", at: CGPoint(x: size.width * 0.59, y: size.height * 0.48), context: &context, font: .title3.weight(.medium), color: .secondary)
             }
         }
@@ -159,8 +117,9 @@ private struct GrandStaffView: View {
     }
 
     private var accessibilityDescription: String {
-        let left = notes.filter { $0.midi < 60 }.map { noteName($0.midi) }.joined(separator: ", ")
-        let right = notes.filter { $0.midi >= 60 }.map { noteName($0.midi) }.joined(separator: ", ")
+        let allNotes = moments.isEmpty ? notes : moments.flatMap(\.notes)
+        let left = allNotes.filter { $0.midi < 60 }.map { noteName($0.midi) }.joined(separator: ", ")
+        let right = allNotes.filter { $0.midi >= 60 }.map { noteName($0.midi) }.joined(separator: ", ")
         return "Left hand: \(left.isEmpty ? "none" : left). Right hand: \(right.isEmpty ? "none" : right)."
     }
 
@@ -182,7 +141,7 @@ private struct GrandStaffView: View {
         drawText("{", at: CGPoint(x: x - 1, y: (top + bottom) / 2), context: &context, font: .system(size: 52), color: .primary)
     }
 
-    private func drawNotes(_ played: [PlayedNote], context: inout GraphicsContext, x: CGFloat, staffBottom: CGFloat, bottomLineDiatonic: Int, gap: CGFloat) {
+    private func drawNotes(_ played: [PlayedNote], context: inout GraphicsContext, x: CGFloat, staffBottom: CGFloat, bottomLineDiatonic: Int, gap: CGFloat, showLabel: Bool) {
         let sorted = played.sorted { $0.midi < $1.midi }
         for (index, playedNote) in sorted.enumerated() {
             let midi = Int(playedNote.midi)
@@ -211,7 +170,7 @@ private struct GrandStaffView: View {
                 stem.addLine(to: CGPoint(x: noteX - 10, y: y + 43))
             }
             context.stroke(stem, with: .color(.primary), lineWidth: 2)
-            drawText(noteName(playedNote.midi), at: CGPoint(x: noteX + 44, y: y), context: &context, font: .caption.monospaced().weight(.semibold), color: .secondary)
+            if showLabel { drawText(noteName(playedNote.midi), at: CGPoint(x: noteX + 44, y: y), context: &context, font: .caption.monospaced().weight(.semibold), color: .secondary) }
         }
     }
 
@@ -340,7 +299,7 @@ final class MIDIManager: ObservableObject, @unchecked Sendable {
 
 struct ContentView: View {
     @StateObject private var midi = MIDIManager()
-    @StateObject private var library = RecordingLibrary()
+    @StateObject private var score = ScoreRecorder()
 #if os(iOS)
     @State private var showingBluetooth = false
 #endif
@@ -356,8 +315,13 @@ struct ContentView: View {
             }
             .padding(24)
 
-            GrandStaffView(notes: midi.activeNotes)
-                .padding(.horizontal, 24)
+            if score.isRecording || !score.moments.isEmpty {
+                ScoreSheetView(moments: score.moments, isRecording: score.isRecording)
+                    .padding(.horizontal, 24)
+            } else {
+                GrandStaffView(notes: midi.activeNotes)
+                    .padding(.horizontal, 24)
+            }
 
             HStack(spacing: 12) {
                 Button {
@@ -371,21 +335,20 @@ struct ContentView: View {
                 Button { midi.refreshSources() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .controlSize(.large)
                 Button {
-                    if library.isRecording { library.stop() } else { library.start() }
+                    if score.isRecording { score.stop() } else { score.start() }
                 } label: {
-                    Label(library.isRecording ? "Stop" : "Record", systemImage: library.isRecording ? "stop.fill" : "record.circle")
+                    Label(score.isRecording ? "Stop" : "Record Score", systemImage: score.isRecording ? "stop.fill" : "record.circle")
                 }
-                .buttonStyle(.borderedProminent).tint(library.isRecording ? .red : .primary).controlSize(.large)
-                if library.isRecording, let started = library.recordingStartedAt {
-                    TimelineView(.periodic(from: .now, by: 0.1)) { context in
-                        Text(elapsed(context.date.timeIntervalSince(started))).font(.callout.monospacedDigit()).foregroundStyle(.red)
-                    }
+                .buttonStyle(.borderedProminent).tint(score.isRecording ? .red : .primary).controlSize(.large)
+                if !score.moments.isEmpty {
+                    Button(role: .destructive) { score.clear() } label: { Label("Clear Score", systemImage: "trash") }
+                        .controlSize(.large)
                 }
+                if score.isRecording { Text("\(score.moments.count) note groups").font(.callout.monospacedDigit()).foregroundStyle(.red) }
             }
             Spacer(minLength: 12)
 
-            HStack(alignment: .top, spacing: 16) {
-              VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("RECENT NOTES").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(.secondary)
                     Spacer()
@@ -403,51 +366,52 @@ struct ContentView: View {
                 }.frame(height: 34).clipped()
             }
             .padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
-              RecordingList(library: library)
-            }
             .padding(24)
         }
         .frame(minWidth: 760, minHeight: 680)
         .background(Color.keylightWindowBackground)
-        .onAppear { midi.onMIDIEvent = { status, note, velocity in library.capture(status: status, note: note, velocity: velocity) } }
+        .onAppear { midi.onMIDIEvent = { status, note, velocity in score.capture(status: status, note: note, velocity: velocity) } }
 #if os(iOS)
         .sheet(isPresented: $showingBluetooth) { BluetoothMIDIPicker() }
 #endif
     }
 
-    private func elapsed(_ duration: TimeInterval) -> String {
-        String(format: "%02d:%04.1f", Int(duration) / 60, duration.truncatingRemainder(dividingBy: 60))
-    }
 }
 
-private struct RecordingList: View {
-    @ObservedObject var library: RecordingLibrary
+private struct ScoreSheetView: View {
+    let moments: [ScoreMoment]
+    let isRecording: Bool
+
+    private var lines: [[ScoreMoment]] {
+        stride(from: 0, to: moments.count, by: 8).map { Array(moments[$0..<min($0 + 8, moments.count)]) }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("RECORDINGS").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(.secondary)
-            if library.recordings.isEmpty {
-                Text("Your saved takes will appear here.").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ForEach(library.recordings.prefix(3)) { recording in
-                    HStack {
-                        Image(systemName: "waveform")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(recording.name).font(.callout.weight(.semibold))
-                            Text("\(recording.events.filter { ($0.status & 0xF0) == 0x90 && $0.velocity > 0 }.count) notes · \(format(recording.duration))").font(.caption).foregroundStyle(.secondary)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 16) {
+                    if moments.isEmpty {
+                        GrandStaffView(moments: [])
+                    } else {
+                        ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                            GrandStaffView(moments: line).id(index)
                         }
-                        Spacer()
-                        if let url = library.midiFile(for: recording) {
-                            ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }.buttonStyle(.plain).help("Export MIDI file")
-                        }
-                        Button(role: .destructive) { library.delete(recording) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 2)
+            }
+            .onChange(of: moments.count) { _ in
+                guard !lines.isEmpty else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(lines.count - 1, anchor: .bottom) }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(alignment: .topTrailing) {
+            if isRecording {
+                Label("WRITING SCORE", systemImage: "circle.fill").font(.caption2.bold()).foregroundStyle(.red).padding(12)
+            }
+        }
+        .frame(maxHeight: .infinity)
     }
-    private func format(_ duration: TimeInterval) -> String { String(format: "%d:%02d", Int(duration) / 60, Int(duration) % 60) }
 }
 
 #if os(iOS)
