@@ -391,11 +391,7 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent).tint(.orange).controlSize(.large)
                 Button { midi.refreshSources() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .controlSize(.large)
-                Picker("Key", selection: $keySignature) {
-                    ForEach(KeySignature.all) { key in Text(key.name).tag(key) }
-                }
-                .frame(width: 150)
-                .controlSize(.large)
+                AccidentalKeyControl(keySignature: $keySignature)
                 Button {
                     if score.isRecording { score.stop() } else { score.start() }
                 } label: {
@@ -438,6 +434,45 @@ struct ContentView: View {
 #endif
     }
 
+}
+
+private struct AccidentalKeyControl: View {
+    @Binding var keySignature: KeySignature
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button { changeAccidentals(by: -1) } label: {
+                Text("♭").font(.title2).frame(width: 24)
+            }
+            .help("Add a flat")
+            Button { keySignature = .cMajor } label: {
+                VStack(spacing: 0) {
+                    Text(keySignature.name).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(signatureText).font(.caption2).foregroundStyle(.secondary).frame(height: 13)
+                }
+                .frame(width: 92)
+            }
+            .help("Reset to C major")
+            Button { changeAccidentals(by: 1) } label: {
+                Text("♯").font(.title2).frame(width: 24)
+            }
+            .help("Add a sharp")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Key signature: \(keySignature.name)")
+    }
+
+    private var signatureText: String {
+        if keySignature.accidentals == 0 { return "♮" }
+        return String(repeating: keySignature.accidentals > 0 ? "♯" : "♭", count: abs(keySignature.accidentals))
+    }
+
+    private func changeAccidentals(by delta: Int) {
+        let next = max(-7, min(7, keySignature.accidentals + delta))
+        if let key = KeySignature.all.first(where: { $0.accidentals == next }) { keySignature = key }
+    }
 }
 
 private struct ScoreSheetView: View {
