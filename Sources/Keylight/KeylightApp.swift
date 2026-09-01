@@ -23,6 +23,24 @@ private func noteName(_ note: UInt8) -> String {
     "\(noteNames[Int(note) % 12])\(Int(note) / 12 - 1)"
 }
 
+struct KeySignature: Identifiable, Hashable {
+    let name: String
+    let accidentals: Int
+    var id: String { name }
+
+    static let all: [KeySignature] = [
+        .init(name: "C♭ major", accidentals: -7), .init(name: "G♭ major", accidentals: -6),
+        .init(name: "D♭ major", accidentals: -5), .init(name: "A♭ major", accidentals: -4),
+        .init(name: "E♭ major", accidentals: -3), .init(name: "B♭ major", accidentals: -2),
+        .init(name: "F major", accidentals: -1), .init(name: "C major", accidentals: 0),
+        .init(name: "G major", accidentals: 1), .init(name: "D major", accidentals: 2),
+        .init(name: "A major", accidentals: 3), .init(name: "E major", accidentals: 4),
+        .init(name: "B major", accidentals: 5), .init(name: "F♯ major", accidentals: 6),
+        .init(name: "C♯ major", accidentals: 7)
+    ]
+    static let cMajor = all[7]
+}
+
 struct PlayedNote: Identifiable, Equatable {
     let midi: UInt8
     let velocity: UInt8
@@ -72,12 +90,10 @@ final class ScoreRecorder: ObservableObject {
 private struct GrandStaffView: View {
     let notes: [PlayedNote]
     let moments: [ScoreMoment]
+    let keySignature: KeySignature
 
-    init(notes: [PlayedNote]) { self.notes = notes; self.moments = [] }
-    init(moments: [ScoreMoment]) { self.notes = []; self.moments = moments }
-
-    private let sharpPitchClasses: Set<Int> = [1, 3, 6, 8, 10]
-    private let letterDegree = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6]
+    init(notes: [PlayedNote], keySignature: KeySignature) { self.notes = notes; self.moments = []; self.keySignature = keySignature }
+    init(moments: [ScoreMoment], keySignature: KeySignature) { self.notes = []; self.moments = moments; self.keySignature = keySignature }
 
     var body: some View {
         Canvas { context, size in
@@ -95,10 +111,12 @@ private struct GrandStaffView: View {
             drawText("𝄞", at: CGPoint(x: left + 20, y: trebleBottom - 30), context: &context, font: .system(size: 72), color: .primary)
             drawText("LEFT HAND", at: CGPoint(x: 16, y: 164), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄢", at: CGPoint(x: left + 24, y: bassBottom - 27), context: &context, font: .system(size: 62), color: .primary)
+            drawKeySignature(context: &context, x: left + 60, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap)
+            drawKeySignature(context: &context, x: left + 60, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap)
 
             let displayedMoments = moments.isEmpty && !notes.isEmpty ? [ScoreMoment(id: UUID(), notes: notes)] : moments
             for (index, moment) in displayedMoments.enumerated() {
-                let usableLeft = left + 105
+                let usableLeft = left + 145
                 let usableWidth = right - usableLeft - 24
                 let x = usableLeft + usableWidth * (CGFloat(index) + 0.5) / CGFloat(max(displayedMoments.count, 1))
                 drawNotes(moment.notes.filter { $0.midi >= 60 }, context: &context, x: x, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: displayedMoments.count == 1)
@@ -146,7 +164,8 @@ private struct GrandStaffView: View {
         for (index, playedNote) in sorted.enumerated() {
             let midi = Int(playedNote.midi)
             let octave = midi / 12 - 1
-            let degree = letterDegree[midi % 12]
+            let spelling = noteSpelling(midi)
+            let degree = spelling.degree
             let diatonic = octave * 7 + degree
             let steps = diatonic - bottomLineDiatonic
             let y = staffBottom - CGFloat(steps) * gap / 2
@@ -154,8 +173,8 @@ private struct GrandStaffView: View {
             let noteX = x + (closeToPrevious ? 13 : 0)
 
             drawLedgerLines(context: &context, x: noteX, steps: steps, staffBottom: staffBottom, gap: gap)
-            if sharpPitchClasses.contains(midi % 12) {
-                drawText("♯", at: CGPoint(x: noteX - 25, y: y), context: &context, font: .system(size: 25), color: .primary)
+            if let accidental = spelling.accidental {
+                drawText(accidental, at: CGPoint(x: noteX - 25, y: y), context: &context, font: .system(size: accidental == "♮" ? 23 : 25), color: .primary)
             }
             let head = Path(ellipseIn: CGRect(x: noteX - 10, y: y - 7, width: 21, height: 14))
             context.fill(head, with: .color(Color.orange))
@@ -171,6 +190,43 @@ private struct GrandStaffView: View {
             }
             context.stroke(stem, with: .color(.primary), lineWidth: 2)
             if showLabel { drawText(noteName(playedNote.midi), at: CGPoint(x: noteX + 44, y: y), context: &context, font: .caption.monospaced().weight(.semibold), color: .secondary) }
+        }
+    }
+
+    private func noteSpelling(_ midi: Int) -> (degree: Int, accidental: String?) {
+        let pitch = midi % 12
+        let naturals = [0, 2, 4, 5, 7, 9, 11]
+        let useFlats = keySignature.accidentals < 0
+        let degree: Int
+        let actualAlteration: Int
+        if let naturalDegree = naturals.firstIndex(of: pitch) {
+            degree = naturalDegree; actualAlteration = 0
+        } else if useFlats {
+            let flatDegrees = [1: 1, 3: 2, 6: 4, 8: 5, 10: 6]
+            degree = flatDegrees[pitch]!; actualAlteration = -1
+        } else {
+            let sharpDegrees = [1: 0, 3: 1, 6: 3, 8: 4, 10: 5]
+            degree = sharpDegrees[pitch]!; actualAlteration = 1
+        }
+        let sharpOrder = [3, 0, 4, 1, 5, 2, 6]
+        let flatOrder = [6, 2, 5, 1, 4, 0, 3]
+        let alteredDegrees = keySignature.accidentals > 0 ? Array(sharpOrder.prefix(keySignature.accidentals)) : Array(flatOrder.prefix(-keySignature.accidentals))
+        let keyAlteration = alteredDegrees.contains(degree) ? (keySignature.accidentals > 0 ? 1 : -1) : 0
+        if actualAlteration == keyAlteration { return (degree, nil) }
+        if actualAlteration == 0 { return (degree, "♮") }
+        return (degree, actualAlteration > 0 ? "♯" : "♭")
+    }
+
+    private func drawKeySignature(context: inout GraphicsContext, x: CGFloat, staffBottom: CGFloat, bottomLineDiatonic: Int, gap: CGFloat) {
+        guard keySignature.accidentals != 0 else { return }
+        let sharpDiatonics = [38, 35, 39, 36, 33, 37, 34]
+        let flatDiatonics = [34, 37, 33, 36, 32, 35, 31]
+        let source = keySignature.accidentals > 0 ? sharpDiatonics : flatDiatonics
+        let symbol = keySignature.accidentals > 0 ? "♯" : "♭"
+        for (index, trebleDiatonic) in source.prefix(abs(keySignature.accidentals)).enumerated() {
+            let diatonic = staffBottom > 150 ? trebleDiatonic - 12 : trebleDiatonic
+            let y = staffBottom - CGFloat(diatonic - bottomLineDiatonic) * gap / 2
+            drawText(symbol, at: CGPoint(x: x + CGFloat(index) * 13, y: y), context: &context, font: .system(size: 22), color: .primary)
         }
     }
 
@@ -300,6 +356,7 @@ final class MIDIManager: ObservableObject, @unchecked Sendable {
 struct ContentView: View {
     @StateObject private var midi = MIDIManager()
     @StateObject private var score = ScoreRecorder()
+    @State private var keySignature = KeySignature.cMajor
 #if os(iOS)
     @State private var showingBluetooth = false
 #endif
@@ -316,10 +373,10 @@ struct ContentView: View {
             .padding(24)
 
             if score.isRecording || !score.moments.isEmpty {
-                ScoreSheetView(moments: score.moments, isRecording: score.isRecording)
+                ScoreSheetView(moments: score.moments, isRecording: score.isRecording, keySignature: keySignature)
                     .padding(.horizontal, 24)
             } else {
-                GrandStaffView(notes: midi.activeNotes)
+                GrandStaffView(notes: midi.activeNotes, keySignature: keySignature)
                     .padding(.horizontal, 24)
             }
 
@@ -334,6 +391,11 @@ struct ContentView: View {
                     .buttonStyle(.borderedProminent).tint(.orange).controlSize(.large)
                 Button { midi.refreshSources() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .controlSize(.large)
+                Picker("Key", selection: $keySignature) {
+                    ForEach(KeySignature.all) { key in Text(key.name).tag(key) }
+                }
+                .frame(width: 150)
+                .controlSize(.large)
                 Button {
                     if score.isRecording { score.stop() } else { score.start() }
                 } label: {
@@ -381,6 +443,7 @@ struct ContentView: View {
 private struct ScoreSheetView: View {
     let moments: [ScoreMoment]
     let isRecording: Bool
+    let keySignature: KeySignature
 
     private var lines: [[ScoreMoment]] {
         stride(from: 0, to: moments.count, by: 8).map { Array(moments[$0..<min($0 + 8, moments.count)]) }
@@ -391,10 +454,10 @@ private struct ScoreSheetView: View {
             ScrollView {
                 LazyVStack(spacing: 16) {
                     if moments.isEmpty {
-                        GrandStaffView(moments: [])
+                        GrandStaffView(moments: [], keySignature: keySignature)
                     } else {
                         ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                            GrandStaffView(moments: line).id(index)
+                            GrandStaffView(moments: line, keySignature: keySignature).id(index)
                         }
                     }
                 }
