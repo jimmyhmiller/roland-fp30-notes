@@ -121,7 +121,15 @@ final class PracticeSession: ObservableObject {
     func stop() { isActive = false }
 
     func capture(status: UInt8, note: UInt8, velocity: UInt8) {
-        guard isActive, (status & 0xF0) == 0x90, velocity > 0, !isComplete else { return }
+        guard isActive, !isComplete else { return }
+        let command = status & 0xF0
+        let isNoteOn = command == 0x90 && velocity > 0
+        let isNoteOff = command == 0x80 || (command == 0x90 && velocity == 0)
+        if isNoteOff {
+            wrong.removeAll { $0.midi == note }
+            return
+        }
+        guard isNoteOn else { return }
         let expected = Set(currentMoment.notes.map(\.midi))
         if expected.contains(note) { matched.insert(note) }
         else if !wrong.contains(where: { $0.midi == note }) { wrong.append(PlayedNote(midi: note, velocity: velocity)) }
