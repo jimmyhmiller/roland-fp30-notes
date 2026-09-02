@@ -176,13 +176,13 @@ private struct GrandStaffView: View {
 
     var body: some View {
         Canvas { context, size in
-            // A 10-point gap fits the FP-30's complete A0–C8 range, including
-            // ledger lines and noteheads, within this 380-point canvas.
-            let lineGap: CGFloat = 10
+            // Engraving-sized spacing makes line-versus-space placement legible.
+            // The larger canvas still covers the FP-30's complete A0–C8 range.
+            let lineGap: CGFloat = 14
             let left: CGFloat = 82
             let right = size.width - 28
-            let trebleBottom: CGFloat = 155
-            let bassBottom: CGFloat = 285
+            let trebleBottom: CGFloat = 205
+            let bassBottom: CGFloat = 345
 
             drawStaff(context: &context, left: left, right: right, bottom: trebleBottom, gap: lineGap)
             drawStaff(context: &context, left: left, right: right, bottom: bassBottom, gap: lineGap)
@@ -190,7 +190,7 @@ private struct GrandStaffView: View {
 
             drawText("RIGHT HAND", at: CGPoint(x: 24, y: 22), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄞", at: CGPoint(x: left + 20, y: trebleBottom - 30), context: &context, font: .system(size: 72), color: .primary)
-            drawText("LEFT HAND", at: CGPoint(x: 24, y: 205), context: &context, font: .caption2.weight(.bold), color: .secondary)
+            drawText("LEFT HAND", at: CGPoint(x: 24, y: 265), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄢", at: CGPoint(x: left + 24, y: bassBottom - 27), context: &context, font: .system(size: 62), color: .primary)
             drawKeySignature(context: &context, x: left + 60, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap)
             drawKeySignature(context: &context, x: left + 60, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap)
@@ -202,8 +202,9 @@ private struct GrandStaffView: View {
                 let x = usableLeft + usableWidth * (CGFloat(index) + 0.5) / CGFloat(max(displayedMoments.count, 1))
                 let baseColor: Color = practiceMoment == nil ? .orange : (index < practiceMoment! ? .green : .gray.opacity(0.5))
                 let colors = index == practiceMoment ? Dictionary(uniqueKeysWithValues: matchedNotes.map { ($0, Color.green) }) : [:]
-                drawNotes(moment.notes.filter { $0.midi >= 60 }, context: &context, x: x, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: displayedMoments.count == 1, baseColor: baseColor, noteColors: colors)
-                drawNotes(moment.notes.filter { $0.midi < 60 }, context: &context, x: x, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap, showLabel: displayedMoments.count == 1, baseColor: baseColor, noteColors: colors)
+                let showCurrentLabel = displayedMoments.count == 1 || index == practiceMoment
+                drawNotes(moment.notes.filter { $0.midi >= 60 }, context: &context, x: x, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: showCurrentLabel, baseColor: baseColor, noteColors: colors)
+                drawNotes(moment.notes.filter { $0.midi < 60 }, context: &context, x: x, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap, showLabel: showCurrentLabel, baseColor: baseColor, noteColors: colors)
                 if index == practiceMoment {
                     drawNotes(wrongNotes.filter { $0.midi >= 60 }, context: &context, x: x + 14, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap, showLabel: false, baseColor: .red, noteColors: [:])
                     drawNotes(wrongNotes.filter { $0.midi < 60 }, context: &context, x: x + 14, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap, showLabel: false, baseColor: .red, noteColors: [:])
@@ -214,7 +215,7 @@ private struct GrandStaffView: View {
                 drawText("Play your FP-30", at: CGPoint(x: size.width * 0.59, y: size.height * 0.48), context: &context, font: .title3.weight(.medium), color: .secondary)
             }
         }
-        .frame(minHeight: 380)
+        .frame(minHeight: 470)
         .background(.background.opacity(0.72), in: RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.separator.opacity(0.7)))
         .accessibilityElement(children: .ignore)
@@ -235,7 +236,7 @@ private struct GrandStaffView: View {
             path.move(to: CGPoint(x: left, y: y))
             path.addLine(to: CGPoint(x: right, y: y))
         }
-        context.stroke(path, with: .color(.primary.opacity(0.72)), lineWidth: 1)
+        context.stroke(path, with: .color(.primary.opacity(0.82)), lineWidth: 1.35)
     }
 
     private func drawBrace(context: inout GraphicsContext, x: CGFloat, top: CGFloat, bottom: CGFloat) {
@@ -263,20 +264,23 @@ private struct GrandStaffView: View {
             if let accidental = spelling.accidental {
                 drawText(accidental, at: CGPoint(x: noteX - 25, y: y), context: &context, font: .system(size: accidental == "♮" ? 23 : 25), color: .primary)
             }
-            let head = Path(ellipseIn: CGRect(x: noteX - 10, y: y - 7, width: 21, height: 14))
+            let head = Path(ellipseIn: CGRect(x: noteX - 12, y: y - 8, width: 25, height: 16))
             context.fill(head, with: .color(noteColors[playedNote.midi] ?? baseColor))
-            context.stroke(head, with: .color(.primary.opacity(0.4)), lineWidth: 1)
+            context.stroke(head, with: .color(.primary.opacity(0.72)), lineWidth: 1.25)
 
             var stem = Path()
             if steps < 4 {
-                stem.move(to: CGPoint(x: noteX + 10, y: y))
-                stem.addLine(to: CGPoint(x: noteX + 10, y: y - 43))
+                stem.move(to: CGPoint(x: noteX + 12, y: y))
+                stem.addLine(to: CGPoint(x: noteX + 12, y: y - 46))
             } else {
-                stem.move(to: CGPoint(x: noteX - 10, y: y))
-                stem.addLine(to: CGPoint(x: noteX - 10, y: y + 43))
+                stem.move(to: CGPoint(x: noteX - 12, y: y))
+                stem.addLine(to: CGPoint(x: noteX - 12, y: y + 46))
             }
-            context.stroke(stem, with: .color(.primary), lineWidth: 2)
-            if showLabel { drawText(noteName(playedNote.midi), at: CGPoint(x: noteX + 44, y: y), context: &context, font: .caption.monospaced().weight(.semibold), color: .secondary) }
+            context.stroke(stem, with: .color(.primary), lineWidth: 2.25)
+            if showLabel {
+                let placement = steps.isMultiple(of: 2) ? "line" : "space"
+                drawText("\(displayName(midi)) · \(placement)", at: CGPoint(x: noteX + 55, y: y), context: &context, font: .caption.monospaced().weight(.bold), color: noteColors[playedNote.midi] ?? baseColor)
+            }
         }
     }
 
@@ -304,6 +308,13 @@ private struct GrandStaffView: View {
         return (degree, actualAlteration > 0 ? "♯" : "♭")
     }
 
+    private func displayName(_ midi: Int) -> String {
+        let sharpNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+        let flatNames = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"]
+        let names = keySignature.accidentals < 0 ? flatNames : sharpNames
+        return "\(names[midi % 12])\(midi / 12 - 1)"
+    }
+
     private func drawKeySignature(context: inout GraphicsContext, x: CGFloat, staffBottom: CGFloat, bottomLineDiatonic: Int, gap: CGFloat) {
         guard keySignature.accidentals != 0 else { return }
         let sharpDiatonics = [38, 35, 39, 36, 33, 37, 34]
@@ -322,15 +333,15 @@ private struct GrandStaffView: View {
         if steps <= -2 {
             for ledgerStep in stride(from: -2, through: steps, by: -2) {
                 let y = staffBottom - CGFloat(ledgerStep) * gap / 2
-                path.move(to: CGPoint(x: x - 16, y: y)); path.addLine(to: CGPoint(x: x + 16, y: y))
+                path.move(to: CGPoint(x: x - 19, y: y)); path.addLine(to: CGPoint(x: x + 19, y: y))
             }
         } else if steps >= 10 {
             for ledgerStep in stride(from: 10, through: steps, by: 2) {
                 let y = staffBottom - CGFloat(ledgerStep) * gap / 2
-                path.move(to: CGPoint(x: x - 16, y: y)); path.addLine(to: CGPoint(x: x + 16, y: y))
+                path.move(to: CGPoint(x: x - 19, y: y)); path.addLine(to: CGPoint(x: x + 19, y: y))
             }
         }
-        context.stroke(path, with: .color(.primary.opacity(0.8)), lineWidth: 1)
+        context.stroke(path, with: .color(.primary.opacity(0.9)), lineWidth: 1.35)
     }
 
     private func drawText(_ value: String, at point: CGPoint, context: inout GraphicsContext, font: Font, color: Color) {
@@ -507,7 +518,8 @@ struct ContentView: View {
             .padding(.horizontal, 24)
             Spacer(minLength: 12)
 
-            VStack(alignment: .leading, spacing: 12) {
+            if !practice.isActive && !practice.isComplete {
+              VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("RECENT NOTES").font(.caption2.weight(.bold)).tracking(1.6).foregroundStyle(.secondary)
                     Spacer()
@@ -524,10 +536,11 @@ struct ContentView: View {
                     Spacer(minLength: 0)
                 }.frame(height: 34).clipped()
             }
-            .padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
-            .padding(24)
+              .padding(20).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+              .padding(24)
+            }
         }
-        .frame(minWidth: 760, minHeight: 680)
+        .frame(minWidth: 760, minHeight: 760)
         .background(Color.keylightWindowBackground)
         .onAppear {
             midi.onMIDIEvent = { status, note, velocity in
@@ -660,7 +673,7 @@ private struct BluetoothMIDIPicker: UIViewControllerRepresentable {
 struct KeylightApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
-            .defaultSize(width: 960, height: 760)
+            .defaultSize(width: 1040, height: 840)
 #if os(macOS)
         Settings { Text("Keylight connects to any MIDI input visible to macOS.").padding(30) }
 #endif
