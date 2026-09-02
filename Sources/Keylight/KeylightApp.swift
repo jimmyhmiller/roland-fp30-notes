@@ -171,16 +171,18 @@ private struct GrandStaffView: View {
             let lineGap: CGFloat = 13
             let left: CGFloat = 82
             let right = size.width - 28
-            let trebleBottom: CGFloat = 104
-            let bassBottom: CGFloat = 244
+            // Leave room for the opening's C7 at the top and D-flat 1 at the bottom.
+            // These positions also keep ledger lines and stems inside the canvas.
+            let trebleBottom: CGFloat = 145
+            let bassBottom: CGFloat = 285
 
             drawStaff(context: &context, left: left, right: right, bottom: trebleBottom, gap: lineGap)
             drawStaff(context: &context, left: left, right: right, bottom: bassBottom, gap: lineGap)
             drawBrace(context: &context, x: left - 18, top: trebleBottom - lineGap * 4, bottom: bassBottom)
 
-            drawText("RIGHT HAND", at: CGPoint(x: 16, y: 24), context: &context, font: .caption2.weight(.bold), color: .secondary)
+            drawText("RIGHT HAND", at: CGPoint(x: 24, y: 22), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄞", at: CGPoint(x: left + 20, y: trebleBottom - 30), context: &context, font: .system(size: 72), color: .primary)
-            drawText("LEFT HAND", at: CGPoint(x: 16, y: 164), context: &context, font: .caption2.weight(.bold), color: .secondary)
+            drawText("LEFT HAND", at: CGPoint(x: 24, y: 190), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄢", at: CGPoint(x: left + 24, y: bassBottom - 27), context: &context, font: .system(size: 62), color: .primary)
             drawKeySignature(context: &context, x: left + 60, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap)
             drawKeySignature(context: &context, x: left + 60, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap)
@@ -204,7 +206,7 @@ private struct GrandStaffView: View {
                 drawText("Play your FP-30", at: CGPoint(x: size.width * 0.59, y: size.height * 0.48), context: &context, font: .title3.weight(.medium), color: .secondary)
             }
         }
-        .frame(minHeight: 292)
+        .frame(minHeight: 380)
         .background(.background.opacity(0.72), in: RoundedRectangle(cornerRadius: 20))
         .overlay(RoundedRectangle(cornerRadius: 20).stroke(.separator.opacity(0.7)))
         .accessibilityElement(children: .ignore)
