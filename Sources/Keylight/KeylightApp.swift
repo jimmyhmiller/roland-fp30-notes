@@ -168,12 +168,12 @@ private struct GrandStaffView: View {
 
     var body: some View {
         Canvas { context, size in
-            let lineGap: CGFloat = 13
+            // A 10-point gap fits the FP-30's complete A0–C8 range, including
+            // ledger lines and noteheads, within this 380-point canvas.
+            let lineGap: CGFloat = 10
             let left: CGFloat = 82
             let right = size.width - 28
-            // Leave room for the opening's C7 at the top and D-flat 1 at the bottom.
-            // These positions also keep ledger lines and stems inside the canvas.
-            let trebleBottom: CGFloat = 145
+            let trebleBottom: CGFloat = 155
             let bassBottom: CGFloat = 285
 
             drawStaff(context: &context, left: left, right: right, bottom: trebleBottom, gap: lineGap)
@@ -182,7 +182,7 @@ private struct GrandStaffView: View {
 
             drawText("RIGHT HAND", at: CGPoint(x: 24, y: 22), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄞", at: CGPoint(x: left + 20, y: trebleBottom - 30), context: &context, font: .system(size: 72), color: .primary)
-            drawText("LEFT HAND", at: CGPoint(x: 24, y: 190), context: &context, font: .caption2.weight(.bold), color: .secondary)
+            drawText("LEFT HAND", at: CGPoint(x: 24, y: 205), context: &context, font: .caption2.weight(.bold), color: .secondary)
             drawText("𝄢", at: CGPoint(x: left + 24, y: bassBottom - 27), context: &context, font: .system(size: 62), color: .primary)
             drawKeySignature(context: &context, x: left + 60, staffBottom: trebleBottom, bottomLineDiatonic: 30, gap: lineGap)
             drawKeySignature(context: &context, x: left + 60, staffBottom: bassBottom, bottomLineDiatonic: 18, gap: lineGap)
