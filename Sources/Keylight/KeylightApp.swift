@@ -278,8 +278,7 @@ private struct GrandStaffView: View {
             }
             context.stroke(stem, with: .color(.primary), lineWidth: 2.25)
             if showLabel {
-                let placement = steps.isMultiple(of: 2) ? "line" : "space"
-                drawText("\(displayName(midi)) · \(placement)", at: CGPoint(x: noteX + 55, y: y), context: &context, font: .caption.monospaced().weight(.bold), color: noteColors[playedNote.midi] ?? baseColor)
+                drawText(displayName(midi), at: CGPoint(x: noteX + 48, y: y), context: &context, font: .caption.monospaced().weight(.bold), color: noteColors[playedNote.midi] ?? baseColor)
             }
         }
     }
