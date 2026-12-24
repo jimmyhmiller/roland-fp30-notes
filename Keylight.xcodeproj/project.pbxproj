@@ -15,7 +15,7 @@
 /* Begin PBXFileReference section */
 		0D71018F6A7DEBED322DBACB /* KeylightApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeylightApp.swift; sourceTree = "<group>"; };
 		4EFCAAB6586A5B1F42B3D513 /* CoreMIDI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMIDI.framework; path = System/Library/Frameworks/CoreMIDI.framework; sourceTree = SDKROOT; };
-		8AA8414EB8463C1D83B38B2E /* Keylight-iPad.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Keylight-iPad.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		8AA8414EB8463C1D83B38B2E /* Keylight.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Keylight.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E3F8C4868EFCA07F4AC22706 /* CoreAudioKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudioKit.framework; path = System/Library/Frameworks/CoreAudioKit.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -44,7 +44,7 @@
 		5AC3B9219C04F6C45E486EC3 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				8AA8414EB8463C1D83B38B2E /* Keylight-iPad.app */,
+				8AA8414EB8463C1D83B38B2E /* Keylight.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -85,7 +85,7 @@
 			packageProductDependencies = (
 			);
 			productName = "Keylight-iPad";
-			productReference = 8AA8414EB8463C1D83B38B2E /* Keylight-iPad.app */;
+			productReference = 8AA8414EB8463C1D83B38B2E /* Keylight.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -258,6 +258,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7J8U597P7P;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Keylight;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Keylight connects to your Bluetooth MIDI piano.";
@@ -280,6 +281,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 7J8U597P7P;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = Keylight;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Keylight connects to your Bluetooth MIDI piano.";
